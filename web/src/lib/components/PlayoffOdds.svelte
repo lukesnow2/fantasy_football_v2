@@ -276,7 +276,11 @@
 			<ul class="list">
 				{#each rows as t, i (t.teamKey)}
 					{@const p = t[metric]}
-					{@const locked = t.eliminated || t.knockedOut || (metric === 'playoffOdds' && t.clinched)}
+					{@const locked =
+						t.eliminated ||
+						t.knockedOut ||
+						(metric === 'playoffOdds' && t.clinched) ||
+						(metric === 'byeOdds' && (t.byeClinched || t.byeEliminated))}
 					{@const d = delta(t)}
 					{@const isOpen = open === t.teamKey}
 					<li>

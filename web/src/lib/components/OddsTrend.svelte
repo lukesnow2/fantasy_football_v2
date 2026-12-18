@@ -4,6 +4,7 @@
 		chartWeeks,
 		decidedWeek,
 		dodge,
+		legendValue,
 		oddsAxis,
 		type OddsHistory,
 		type OddsMetric
@@ -95,6 +96,8 @@
 					color: colorOf.get(t.teamKey) ?? RANK_LINE_COLORS[0],
 					last: end?.[metric] ?? 0,
 					endWeek: end?.week ?? 0,
+					// Settled for good, which can happen in the last week too.
+					settled: decided != null && end != null,
 					stopped: end != null && end.week < lastWeek,
 					end: end ? { x: x(end.week), y: y(end[metric]) } : { x: 0, y: 0 },
 					path: pts
@@ -190,12 +193,6 @@
 		if (ev.pointerType === 'mouse') hovered = null;
 	};
 
-	// A line that stopped says when: in or out, and the week it was settled.
-	const legendValue = (s: { last: number; stopped: boolean; endWeek: number }) =>
-		s.stopped && (s.last === 0 || s.last === 1)
-			? `${s.last === 1 ? 'In' : 'Out'}, wk ${s.endWeek}`
-			: formatOdds(s.last, s.last === 0 || s.last === 1);
-
 	const LABELS: Record<OddsMetric, string> = {
 		playoffOdds: 'Playoff odds',
 		byeOdds: 'Bye odds',
@@ -207,7 +204,7 @@
 			: `${LABELS[metric]} by week, weeks ${weeks[0]} to ${lastWeek}, on a scale of 0 to ${pct(axis.max)}. ${series
 					.map(
 						(s) =>
-							`${s.name} ${s.stopped ? `settled at ${pct(s.last)} in week ${s.endWeek}` : formatOdds(s.last, s.last === 0 || s.last === 1)}`
+							`${s.name} ${s.settled ? `settled at ${pct(s.last)} in week ${s.endWeek}` : formatOdds(s.last, false)}`
 					)
 					.join(', ')}.`
 	);
@@ -312,7 +309,7 @@
 			>
 				<span class="dot" style:background={s.color}></span>
 				<span class="name">{s.name}</span>
-				<span class="value">{legendValue(s)}</span>
+				<span class="value">{legendValue(s.last, s.settled ? s.endWeek : null, metric)}</span>
 			</button>
 		{/each}
 	</div>

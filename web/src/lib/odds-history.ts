@@ -21,6 +21,10 @@ export interface OddsHistoryPoint {
 	clinched: boolean;
 	/** Certain to miss them. */
 	eliminated: boolean;
+	/** Certain of a first-round bye. */
+	byeClinched: boolean;
+	/** Certain to miss one. */
+	byeEliminated: boolean;
 	/** Lost a championship-bracket game. */
 	knockedOut: boolean;
 }
@@ -296,8 +300,9 @@ export function rebuiltNote(h: Available): string | null {
  * The week a team's line stops: the first week from which its odds are
  * settled for good, at a value that doesn't change again. Null while they're
  * still open. Settled means certain, not a simulated 0% or 100%: clinched or
- * eliminated, the regular season over (for the playoffs and the bye), knocked
- * out of the bracket or the champion (for the title). After a season every
+ * eliminated (from the playoffs, or for the bye from the byes), the regular
+ * season over (for the playoffs and the bye), knocked out of the bracket or
+ * the champion (for the title). After a season every
  * line ends at 0% or 100%, so the end says nothing; where it stops does.
  */
 export function decidedWeek(
@@ -313,7 +318,8 @@ export function decidedWeek(
 		const final = p.week >= R && (v === 0 || v === 1);
 		if (metric === 'playoffOdds')
 			return (p.clinched && v === 1) || (p.eliminated && v === 0) || final;
-		if (metric === 'byeOdds') return (p.eliminated && v === 0) || final;
+		if (metric === 'byeOdds')
+			return (p.byeClinched && v === 1) || ((p.byeEliminated || p.eliminated) && v === 0) || final;
 		return (
 			((p.eliminated || p.knockedOut) && v === 0) || (v === 1 && h.result.champion === team.teamKey)
 		);
@@ -326,6 +332,26 @@ export function decidedWeek(
 		week = p.week;
 	}
 	return week;
+}
+
+/**
+ * A team's figure in the chart's legend. A settled line says in or out and
+ * the week it was settled, including the last week on the chart: once the
+ * regular season is over every playoff and bye line is settled, and a bare
+ * 100% or 0% there would read like a forecast. An open line gives its odds,
+ * never a flat 100% or 0%. A title line settled at 100% is the champion's.
+ */
+export function legendValue(
+	last: number,
+	settledWeek: number | null,
+	metric: OddsMetric = 'playoffOdds'
+): string {
+	if (settledWeek != null && (last === 0 || last === 1)) {
+		const won = metric === 'titleOdds' ? 'Won' : 'In';
+		return `${last === 1 ? won : 'Out'}, wk ${settledWeek}`;
+	}
+	// Open, so never a flat 100% or 0%, even when every simulation agreed.
+	return formatOdds(last, false);
 }
 
 /**

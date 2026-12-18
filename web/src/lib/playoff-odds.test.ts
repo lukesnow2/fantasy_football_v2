@@ -170,6 +170,51 @@ describe('simulatePlayoffOdds', () => {
 		expect(flagged).toBeLessThan(10);
 	});
 
+	it('flags a bye clinched or missed only when every remaining outcome agrees', () => {
+		// Two teams far ahead and a bunched pack, one week left: six playoff
+		// teams in an eight-team bracket, so the top two get byes.
+		const level = (t: number, w: number) => (t <= 2 ? 200 - t : 100 + ((t * 7 + w * 11) % 13) * 3);
+		const games = season(13, level);
+		const res = simulatePlayoffOdds({ teamKeys: TEAMS, games, regularSeasonWeeks: 14, sims: 2000 });
+		expect(res.byes).toBe(2);
+		const wins = new Map(res.teams.map((t) => [t.teamKey, t.wins + 0.5 * t.ties]));
+		const lastWeek = buildSchedule(TEAMS, games, 14, rng(1)).get(14)!;
+		const outcomes: Map<number, number>[] = [];
+		for (let mask = 0; mask < 1 << lastWeek.length; mask++) {
+			const w = new Map(wins);
+			lastWeek.forEach(([a, b], i) => {
+				const winner = mask & (1 << i) ? a : b;
+				w.set(winner, w.get(winner)! + 1);
+			});
+			outcomes.push(w);
+		}
+		let clinched = 0;
+		let out = 0;
+		for (const t of res.teams) {
+			const k = t.teamKey;
+			const atOrAbove = (w: Map<number, number>) =>
+				TEAMS.filter((j) => j !== k && w.get(j)! >= w.get(k)!).length;
+			const strictlyAbove = (w: Map<number, number>) =>
+				TEAMS.filter((j) => j !== k && w.get(j)! > w.get(k)!).length;
+			if (t.byeClinched) {
+				clinched++;
+				expect(t.byeOdds).toBe(1);
+				for (const w of outcomes) expect(atOrAbove(w)).toBeLessThan(2);
+			}
+			if (t.byeEliminated) {
+				out++;
+				expect(t.byeOdds).toBe(0);
+				for (const w of outcomes) expect(strictlyAbove(w)).toBeGreaterThanOrEqual(2);
+			}
+			expect(t.byeClinched && t.byeEliminated).toBe(false);
+			// Out of the playoffs is out of the byes too.
+			if (t.eliminated) expect(t.byeEliminated).toBe(true);
+		}
+		// The two runaway teams have the byes locked; most of the pack can't catch them.
+		expect(clinched).toBe(2);
+		expect(out).toBeGreaterThan(0);
+	});
+
 	it('is deterministic for a given seed', () => {
 		const games = season(5, (t, w) => 100 + ((t * 13 + w * 5) % 20));
 		const a = simulatePlayoffOdds({
