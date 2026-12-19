@@ -470,7 +470,8 @@ export function estimateStrength(
  * totals are bounded independently (treating every remaining game as winnable
  * and losable), which can only overstate rivals, so a team flagged here really
  * is in or out. Ties on wins don't count either way, because the points
- * tiebreak isn't settled. With no spots, nobody's in and everybody's out.
+ * tiebreak isn't settled. With no spots (a bracket without byes), nobody is
+ * flagged either way, so there's nothing to settle before the final week.
  */
 export function lockStatus(
 	teamKeys: number[],
@@ -493,7 +494,7 @@ export function lockStatus(
 		}
 		out.set(k, {
 			clinched: canCatch < spots,
-			eliminated: surelyAhead >= spots
+			eliminated: spots > 0 && surelyAhead >= spots
 		});
 	}
 	return out;

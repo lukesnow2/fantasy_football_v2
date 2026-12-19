@@ -215,6 +215,24 @@ describe('simulatePlayoffOdds', () => {
 		expect(out).toBeGreaterThan(0);
 	});
 
+	it('flags nobody either way for a bye when the bracket has none', () => {
+		// Four playoff teams fill a four-team bracket: no byes to win or miss.
+		const games = season(13, (t) => 200 - t * 5);
+		const res = simulatePlayoffOdds({
+			teamKeys: TEAMS,
+			games,
+			regularSeasonWeeks: 14,
+			playoffTeams: 4,
+			sims: 500
+		});
+		expect(res.byes).toBe(0);
+		for (const t of res.teams) {
+			expect(t.byeClinched).toBe(false);
+			expect(t.byeEliminated).toBe(false);
+			expect(t.byeOdds).toBe(0);
+		}
+	});
+
 	it('is deterministic for a given seed', () => {
 		const games = season(5, (t, w) => 100 + ((t * 13 + w * 5) % 20));
 		const a = simulatePlayoffOdds({
