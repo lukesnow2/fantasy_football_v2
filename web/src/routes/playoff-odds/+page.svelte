@@ -193,6 +193,7 @@
 		const locked =
 			t.eliminated ||
 			(key === 'playoffOdds' && t.clinched) ||
+			(key === 'byeOdds' && (t.byeClinched || t.byeEliminated)) ||
 			(key === 'titleOdds' && (t.knockedOut || complete)) ||
 			(settled && key !== 'titleOdds');
 		return formatOdds(t[key], locked);

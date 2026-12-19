@@ -406,9 +406,10 @@ export function oddsDetail(team: OddsTeam, settled = false): { term: string; val
 		{
 			term: 'Bye · #1 seed · Title',
 			// Once the standings are final the bye and #1 seed are settled, and a
-			// team knocked out of the bracket is out of the title.
+			// team knocked out of the bracket is out of the title. A bye can be
+			// locked sooner.
 			value: [
-				formatOdds(team.byeOdds, team.eliminated || settled),
+				formatOdds(team.byeOdds, team.byeClinched || team.byeEliminated || settled),
 				formatOdds(team.topSeedOdds, team.eliminated || settled),
 				formatOdds(team.titleOdds, team.eliminated || team.knockedOut)
 			].join(' · ')

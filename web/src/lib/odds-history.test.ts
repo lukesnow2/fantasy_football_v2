@@ -5,6 +5,7 @@ import {
 	gradeLines,
 	decidedWeek,
 	dodge,
+	legendValue,
 	oddsAxis,
 	ordinal,
 	rebuiltNote,
@@ -58,6 +59,9 @@ function history(over: Partial<Available> = {}): Available {
 			titleOdds,
 			clinched: w === 3 && playoffOdds === 1,
 			eliminated: w === 3 && playoffOdds === 0,
+			// D is certain to miss the bye a week before it's out of the playoffs.
+			byeClinched: w === 3 && byeOdds === 1,
+			byeEliminated: (w === 3 && byeOdds === 0) || (name === 'D' && w === 2),
 			knockedOut: false
 		}));
 		const inField = name === 'A' || name === 'B';
@@ -69,6 +73,8 @@ function history(over: Partial<Available> = {}): Available {
 				titleOdds,
 				clinched: inField,
 				eliminated: !inField,
+				byeClinched: name === 'A',
+				byeEliminated: name !== 'A',
 				// A loses the title game in week 6.
 				knockedOut: name === 'A' && j === 1
 			})
@@ -240,6 +246,13 @@ describe('decidedWeek', () => {
 		expect(decidedWeek(h, team('D'), 'titleOdds')).toBe(4);
 	});
 
+	it('stops a bye line once the bye is locked either way', () => {
+		expect(decidedWeek(h, team('A'), 'byeOdds')).toBe(4);
+		expect(decidedWeek(h, team('D'), 'byeOdds')).toBe(3);
+		// C's bye odds were 10% in week 3, then 0% once the standings were final.
+		expect(decidedWeek(h, team('C'), 'byeOdds')).toBe(4);
+	});
+
 	it("doesn't take a simulated 0% for a settled one", () => {
 		const live = history({
 			weeks: [1, 2, 3],
@@ -253,6 +266,43 @@ describe('decidedWeek', () => {
 			result: { field: null, byes: null, champion: null }
 		});
 		expect(decidedWeek(live, live.teams[3], 'titleOdds')).toBeNull();
+	});
+});
+
+describe('legendValue', () => {
+	// The bracket is set but no playoff week is played yet: week 4 is the
+	// chart's last, and every playoff and bye line settled in it.
+	const h = history({
+		weeks: [1, 2, 3, 4],
+		playoffWeeks: [],
+		teams: history().teams.map((t) => ({ ...t, points: t.points.filter((p) => p.week <= 4) })),
+		result: { field: [1, 2], byes: null, champion: null }
+	});
+	const value = (name: string, metric: 'playoffOdds' | 'byeOdds' | 'titleOdds') => {
+		const t = h.teams.find((x) => x.managerName === name)!;
+		const last = t.points[t.points.length - 1][metric];
+		return legendValue(last, decidedWeek(h, t, metric), metric);
+	};
+
+	it('says in or out for a line settled in the last week', () => {
+		expect(value('A', 'playoffOdds')).toBe('In, wk 4');
+		expect(value('C', 'playoffOdds')).toBe('Out, wk 4');
+		expect(value('A', 'byeOdds')).toBe('In, wk 4');
+		expect(value('B', 'byeOdds')).toBe('Out, wk 4');
+		// D missed the field, so its title odds are settled too.
+		expect(value('D', 'titleOdds')).toBe('Out, wk 4');
+	});
+
+	it('gives the odds for a line still open', () => {
+		expect(value('A', 'titleOdds')).toBe('45%');
+		expect(legendValue(0.5, null)).toBe('50%');
+		expect(legendValue(0.2, 3)).toBe('20%');
+		// The champion's title line.
+		expect(legendValue(1, 6, 'titleOdds')).toBe('Won, wk 6');
+		expect(legendValue(0, 6, 'titleOdds')).toBe('Out, wk 6');
+		// A simulated certainty isn't a settled one.
+		expect(legendValue(0, null)).toBe('<1%');
+		expect(legendValue(1, null)).toBe('>99%');
 	});
 });
 

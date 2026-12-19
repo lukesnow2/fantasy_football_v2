@@ -123,6 +123,10 @@ export interface TeamOdds {
 	/** Mathematically certain, not just 100% in simulation. */
 	clinched: boolean;
 	eliminated: boolean;
+	/** Certain of a first-round bye, by the same math. */
+	byeClinched: boolean;
+	/** Certain to miss one. */
+	byeEliminated: boolean;
 	/** Lost a championship-bracket game that's been played. */
 	knockedOut: boolean;
 }
@@ -461,17 +465,19 @@ export function estimateStrength(
 // -------------------------------------------------------------- clinch math
 
 /**
- * Conservative clinch and elimination flags. Each team's best and worst
- * possible win totals are bounded independently (treating every remaining
- * game as winnable and losable), which can only overstate rivals, so a team
- * flagged here really is in or out. Ties on wins don't count either way,
- * because the points tiebreak isn't settled.
+ * Conservative clinch and elimination flags for finishing in the top `spots`:
+ * the playoff field, or the byes. Each team's best and worst possible win
+ * totals are bounded independently (treating every remaining game as winnable
+ * and losable), which can only overstate rivals, so a team flagged here really
+ * is in or out. Ties on wins don't count either way, because the points
+ * tiebreak isn't settled. With no spots (a bracket without byes), nobody is
+ * flagged either way, so there's nothing to settle before the final week.
  */
-function lockStatus(
+export function lockStatus(
 	teamKeys: number[],
 	wins: Map<number, number>,
 	remaining: Map<number, number>,
-	playoffTeams: number
+	spots: number
 ) {
 	const out = new Map<number, { clinched: boolean; eliminated: boolean }>();
 	for (const k of teamKeys) {
@@ -487,8 +493,8 @@ function lockStatus(
 			if (jMin > myMax) surelyAhead++;
 		}
 		out.set(k, {
-			clinched: canCatch < playoffTeams,
-			eliminated: surelyAhead >= playoffTeams
+			clinched: canCatch < spots,
+			eliminated: spots > 0 && surelyAhead >= spots
 		});
 	}
 	return out;
@@ -701,12 +707,14 @@ export function simulatePlayoffOdds(opts: OddsOptions): OddsResult {
 	const winsByTeam = new Map<number, number>();
 	keys.forEach((k, i) => winsByTeam.set(k, wins[i] + 0.5 * ties[i]));
 	const locks = lockStatus(keys, winsByTeam, remainingByTeam, playoffTeams);
+	const byeLocks = lockStatus(keys, winsByTeam, remainingByTeam, byes);
 
 	const teams: TeamOdds[] = keys.map((k, i) => {
 		const allGames = allW[i] + allL[i];
 		const played = wins[i] + losses[i] + ties[i];
 		const expectedWins = allGames > 0 ? (allW[i] / allGames) * played : 0;
 		const lock = locks.get(k)!;
+		const byeLock = byeLocks.get(k)!;
 		return {
 			teamKey: k,
 			wins: wins[i],
@@ -722,11 +730,13 @@ export function simulatePlayoffOdds(opts: OddsOptions): OddsResult {
 			projectedWins: winSum[i] / sims,
 			// Never show a simulated certainty the math doesn't back up, and vice versa.
 			playoffOdds: lock.clinched ? 1 : lock.eliminated ? 0 : made[i] / sims,
-			byeOdds: lock.eliminated ? 0 : bye[i] / sims,
+			byeOdds: byeLock.clinched ? 1 : byeLock.eliminated ? 0 : bye[i] / sims,
 			topSeedOdds: lock.eliminated ? 0 : top[i] / sims,
 			titleOdds: lock.eliminated || knockedOut.has(i) ? 0 : title[i] / sims,
 			clinched: lock.clinched,
 			eliminated: lock.eliminated,
+			byeClinched: byeLock.clinched,
+			byeEliminated: byeLock.eliminated,
 			knockedOut: knockedOut.has(i)
 		};
 	});

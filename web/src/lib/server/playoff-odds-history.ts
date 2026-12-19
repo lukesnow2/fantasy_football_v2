@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { compareSeeding } from '$lib/playoff-odds';
+import { compareSeeding, lockStatus } from '$lib/playoff-odds';
 import {
 	getSeasonOdds,
 	getSeasonOddsWithFingerprint,
@@ -53,10 +53,12 @@ async function savedWeeks(season: number, upTo: number): Promise<Map<number, Row
 					WHERE season_year = ${season} AND through_week BETWEEN 1 AND ${upTo}
 					ORDER BY through_week, captured_live DESC, captured_at DESC
 				)
-				SELECT p.through_week AS week, p.snapshot_id, t.team_key, t.playoff_odds::float AS playoff,
-				       t.bye_odds::float AS bye, t.title_odds::float AS title,
-				       t.clinched, t.eliminated
+				SELECT p.through_week AS week, p.snapshot_id, s.byes, t.team_key,
+				       t.playoff_odds::float AS playoff, t.bye_odds::float AS bye,
+				       t.title_odds::float AS title, t.clinched, t.eliminated,
+				       t.wins, t.ties, t.remaining_games
 				FROM pick p
+				JOIN model.playoff_odds_snapshots s USING (snapshot_id)
 				JOIN model.playoff_odds_snapshot_teams t USING (snapshot_id)
 			`)
 		) as Row[];
@@ -74,6 +76,19 @@ async function savedWeeks(season: number, upTo: number): Promise<Map<number, Row
 		out.get(w)!.push(r);
 	}
 	return out;
+}
+
+/**
+ * The bye flags for a saved week. Snapshots don't store them, but they're
+ * the same certainty math as the model's (lockStatus), on the record and
+ * games left that every snapshot keeps, so they come out as the model would
+ * have said that week.
+ */
+function savedByeLocks(rows: Row[]) {
+	const keys = rows.map((r) => Number(r.teamKey));
+	const wins = new Map(rows.map((r) => [Number(r.teamKey), Number(r.wins) + 0.5 * Number(r.ties)]));
+	const left = new Map(rows.map((r) => [Number(r.teamKey), Number(r.remainingGames)]));
+	return lockStatus(keys, wins, left, Number(rows[0]?.byes ?? 0));
 }
 
 type AvailableOdds = Extract<SeasonOdds, { available: true }>;
@@ -130,7 +145,9 @@ export async function getOddsHistory(season: number): Promise<OddsHistory> {
 	for (let week = 1; week <= played; week++) {
 		const rows = saved.get(week);
 		if (rows && rows.length > 0) {
+			const byeLocks = savedByeLocks(rows);
 			for (const r of rows) {
+				const byeLock = byeLocks.get(Number(r.teamKey));
 				points.get(Number(r.teamKey))?.push({
 					week,
 					playoffOdds: Number(r.playoff),
@@ -138,6 +155,8 @@ export async function getOddsHistory(season: number): Promise<OddsHistory> {
 					titleOdds: Number(r.title),
 					clinched: r.clinched === true,
 					eliminated: r.eliminated === true,
+					byeClinched: byeLock?.clinched ?? false,
+					byeEliminated: byeLock?.eliminated ?? false,
 					// Saved forecasts are regular-season ones: nobody's out of a bracket yet.
 					knockedOut: false
 				});
@@ -155,6 +174,8 @@ export async function getOddsHistory(season: number): Promise<OddsHistory> {
 				titleOdds: t.titleOdds,
 				clinched: t.clinched,
 				eliminated: t.eliminated,
+				byeClinched: t.byeClinched,
+				byeEliminated: t.byeEliminated,
 				knockedOut: t.knockedOut
 			});
 		}
@@ -175,6 +196,8 @@ export async function getOddsHistory(season: number): Promise<OddsHistory> {
 					titleOdds: t.titleOdds,
 					clinched: t.clinched,
 					eliminated: t.eliminated,
+					byeClinched: t.byeClinched,
+					byeEliminated: t.byeEliminated,
 					knockedOut: t.knockedOut
 				});
 			}
